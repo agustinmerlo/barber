@@ -14,11 +14,10 @@ from proveedores.views import ProveedorViewSet
 from reservas.views import (
     crear_reserva,
     listar_reservas,
-    obtener_reserva,
+    actualizar_reserva,  # 👈 AGREGADO - combina GET/PATCH/PUT
     confirmar_reserva,
     rechazar_reserva,
     horarios_disponibles,
-    # 👇 nuevos endpoints para el panel del cliente
     listar_reservas_cliente,
     reservas_cliente_contadores,
 )
@@ -39,15 +38,23 @@ urlpatterns = [
     path('api/usuarios/', include('usuarios.urls')),
 
     # ----- RESERVAS (FBV) -----
+    # Crear nueva reserva
     path('api/reservas/crear/', crear_reserva, name='reservas-crear'),
-    path('api/reservas/', listar_reservas, name='reservas-listar'),
-    path('api/reservas/<int:reserva_id>/', obtener_reserva, name='reservas-obtener'),
-    path('api/reservas/<int:reserva_id>/confirmar/', confirmar_reserva, name='reservas-confirmar'),
-    path('api/reservas/<int:reserva_id>/rechazar/', rechazar_reserva, name='reservas-rechazar'),
-
-    # 👇 NUEVOS: cliente
+    
+    # Endpoints del cliente
     path('api/reservas/cliente/', listar_reservas_cliente, name='reservas-cliente'),
     path('api/reservas/cliente/contadores/', reservas_cliente_contadores, name='reservas-cliente-contadores'),
+    
+    # ⚠️ CRÍTICO: Rutas específicas ANTES de la ruta genérica con ID
+    path('api/reservas/<int:reserva_id>/confirmar/', confirmar_reserva, name='reservas-confirmar'),
+    path('api/reservas/<int:reserva_id>/rechazar/', rechazar_reserva, name='reservas-rechazar'),
+    
+    # 🆕 Ruta genérica con ID: GET + PATCH + PUT
+    # Debe ir DESPUÉS de /confirmar/ y /rechazar/
+    path('api/reservas/<int:reserva_id>/', actualizar_reserva, name='reservas-detail'),
+    
+    # Listar todas las reservas (sin ID, con filtros opcionales)
+    path('api/reservas/', listar_reservas, name='reservas-listar'),
 
     # ----- HORARIOS DISPONIBLES (MÚLTIPLES ALIAS) -----
     path('api/horarios/', horarios_disponibles, name='horarios'),

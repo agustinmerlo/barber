@@ -11,7 +11,7 @@ function PanelCliente() {
   const { user, logout } = useAuth();
 
   const [seccionActiva, setSeccionActiva] = useState("reservas");
-  const [filtroReservas, setFiltroReservas] = useState("proximas"); // proximas | pendientes | pasadas
+  const [filtroReservas, setFiltroReservas] = useState("proximas");
   const [reservas, setReservas] = useState([]);
   const [cargando, setCargando] = useState(true);
 
@@ -44,26 +44,21 @@ function PanelCliente() {
     return res.json();
   };
 
-  // Redirige si no hay sesión
   useEffect(() => {
     if (!user || !user.email) navigate("/login");
   }, [user, navigate]);
 
-  // Carga contadores + lista inicial (proximas)
   useEffect(() => {
     if (user?.email) {
       cargarContadores(user.email);
       cargarLista(filtroReservas, user.email);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  // Cuando cambia el filtro, pide al backend la lista correspondiente
   useEffect(() => {
     if (user?.email) {
       cargarLista(filtroReservas, user.email);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtroReservas]);
 
   const cargarContadores = async (email) => {
@@ -101,8 +96,6 @@ function PanelCliente() {
         });
         setReservas(normalizaResultados(data));
       } else if (estadoUI === "pasadas") {
-        // Historial = confirmadas pasadas + rechazadas + canceladas
-        // Si querés, puedo darte un endpoint único en backend (estado=historial)
         const [conf, rej, can] = await Promise.all([
           apiGet("/api/reservas/cliente/", { estado: "confirmada", email }),
           apiGet("/api/reservas/cliente/", { estado: "rechazada", email }),
@@ -123,7 +116,6 @@ function PanelCliente() {
           )
         );
       } else {
-        // fallback
         const data = await apiGet("/api/reservas/cliente/", { email });
         setReservas(normalizaResultados(data));
       }
@@ -137,6 +129,22 @@ function PanelCliente() {
 
   const normalizaResultados = (data) =>
     Array.isArray(data) ? data : data?.results ?? [];
+
+  // ====== CÁLCULO DE PAGOS ======
+  const calcularEstadoPago = (reserva) => {
+    const total = parseFloat(reserva.total || 0);
+    const seña = parseFloat(reserva.seña || 0);
+    const saldoPagado = parseFloat(reserva.saldo_pagado || 0);
+    const pendiente = Math.max(0, total - seña - saldoPagado);
+    
+    return {
+      total: total.toFixed(2),
+      seña: seña.toFixed(2),
+      saldoPagado: saldoPagado.toFixed(2),
+      pendiente: pendiente.toFixed(2),
+      estaPagadoCompleto: pendiente <= 0
+    };
+  };
 
   // ====== formateadores ======
   const formatearFecha = (fecha) => {
@@ -182,7 +190,6 @@ function PanelCliente() {
     return { texto: reserva.estado, clase: "" };
   };
 
-  // Sólo ordenamos lo que vino del backend (ya viene filtrado)
   const reservasOrdenadas = useMemo(
     () =>
       [...reservas].sort(
@@ -193,7 +200,6 @@ function PanelCliente() {
     [reservas]
   );
 
-  // Stats mostrados
   const stats = {
     proximas: contadores.proximas,
     pendientes: contadores.pendientes,
@@ -345,6 +351,8 @@ function PanelCliente() {
               <div className="reservas-lista">
                 {reservasOrdenadas.map((reserva) => {
                   const badge = obtenerEstadoBadge(reserva);
+                  const estadoPago = calcularEstadoPago(reserva);
+                  
                   return (
                     <div key={reserva.id} className={`reserva-card ${badge.clase}`}>
                       <div className="reserva-card-header">
@@ -389,24 +397,63 @@ function PanelCliente() {
                           </div>
                         )}
 
+                        {/* DESGLOSE DE PAGOS MEJORADO */}
                         <div className="reserva-total">
                           <div className="total-row">
-                            <span>Total</span>
-                            <strong>${reserva.total}</strong>
+                            <span>💵 Total del servicio</span>
+                            <strong>${Number(estadoPago.total).toLocaleString('es-AR', {minimumFractionDigits: 2})}</strong>
                           </div>
-                          <div className="total-row sena">
-                            <span>Seña pagada</span>
-                            <strong>${reserva["seña"]}</strong>
-                          </div>
-                          {reserva.estado === "confirmada" && (
-                            <div className="total-row restante">
-                              <span>A pagar en barbería</span>
-                              <strong>
-                                ${Number(reserva.total - reserva["seña"] || 0).toFixed(0)}
+                          
+                          {parseFloat(estadoPago.seña) > 0 && (
+                            <div className="total-row sena">
+                              <span>✅ Seña pagada</span>
+                              <strong style={{ color: '#4caf50' }}>
+                                ${Number(estadoPago.seña).toLocaleString('es-AR', {minimumFractionDigits: 2})}
                               </strong>
                             </div>
                           )}
+
+                          {parseFloat(estadoPago.saldoPagado) > 0 && (
+                            <div className="total-row saldo-pagado">
+                              <span>✅ Saldo pagado</span>
+                              <strong style={{ color: '#4caf50' }}>
+                                ${Number(estadoPago.saldoPagado).toLocaleString('es-AR', {minimumFractionDigits: 2})}
+                              </strong>
+                            </div>
+                          )}
+
+                          {reserva.estado === "confirmada" && (
+                            <>
+                              {estadoPago.estaPagadoCompleto ? (
+                                <div className="total-row pagado-completo">
+                                  <span>🎉 Pago completo</span>
+                                  <strong style={{ color: '#4caf50' }}>✓ Pagado</strong>
+                                </div>
+                              ) : (
+                                <div className="total-row restante">
+                                  <span>⚠️ Pendiente a pagar</span>
+                                  <strong style={{ color: '#ff9800' }}>
+                                    ${Number(estadoPago.pendiente).toLocaleString('es-AR', {minimumFractionDigits: 2})}
+                                  </strong>
+                                </div>
+                              )}
+                            </>
+                          )}
                         </div>
+
+                        {/* MÉTODO DE PAGO */}
+                        {reserva.metodo_pago && (
+                          <div className="info-metodo-pago">
+                            <span className="label-pago">💳 Método de pago:</span>
+                            <span className="valor-pago">
+                              {reserva.metodo_pago === 'efectivo' && '💵 Efectivo'}
+                              {reserva.metodo_pago === 'tarjeta' && '💳 Tarjeta'}
+                              {reserva.metodo_pago === 'transferencia' && '🏦 Transferencia'}
+                              {reserva.metodo_pago === 'mercadopago' && '📱 Mercado Pago'}
+                              {!['efectivo', 'tarjeta', 'transferencia', 'mercadopago'].includes(reserva.metodo_pago) && reserva.metodo_pago}
+                            </span>
+                          </div>
+                        )}
 
                         {reserva.estado === "rechazada" && reserva.notas_admin && (
                           <div className="alerta-rechazo">
@@ -426,6 +473,11 @@ function PanelCliente() {
                         {reserva.estado === "pendiente" && (
                           <span className="ayuda-texto">
                             💡 Tu reserva será confirmada en 24hs
+                          </span>
+                        )}
+                        {reserva.estado === "confirmada" && estadoPago.estaPagadoCompleto && (
+                          <span className="ayuda-texto" style={{ color: '#4caf50' }}>
+                            ✓ Pago completo recibido
                           </span>
                         )}
                       </div>
