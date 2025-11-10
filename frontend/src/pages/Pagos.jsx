@@ -5,10 +5,10 @@ const API_URL = "http://localhost:8000/api";
 const Pagos = () => {
   const [reservas, setReservas] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filtro, setFiltro] = useState("pendientes"); // pendientes, pagadas, todas
+  const [filtro, setFiltro] = useState("pendientes");
   const [modalAbierto, setModalAbierto] = useState(false);
   const [reservaSeleccionada, setReservaSeleccionada] = useState(null);
-  const [tipoPago, setTipoPago] = useState("seña"); // seña o saldo
+  const [tipoPago, setTipoPago] = useState("seña");
   const [montoPago, setMontoPago] = useState("");
   const [metodoPago, setMetodoPago] = useState("efectivo");
   const [guardando, setGuardando] = useState(false);
@@ -25,13 +25,14 @@ const Pagos = () => {
       const data = await res.json();
       const todasReservas = Array.isArray(data) ? data : data?.results ?? [];
       
-      // Agregar cálculo de montos
+      console.log("📊 Datos del backend:", todasReservas[0]); // Debug
+      
+      // Procesar reservas con cálculos de pago
       const reservasConPagos = todasReservas.map(reserva => {
-        // Convertir a número y redondear a 2 decimales
         const total = parseFloat(reserva.total || 0);
         const seña = parseFloat(reserva.seña || 0);
         const saldoPagado = parseFloat(reserva.saldo_pagado || 0);
-        const pendiente = Math.max(0, parseFloat((total - seña - saldoPagado).toFixed(2)));
+        const pendiente = Math.max(0, total - seña - saldoPagado);
         
         return {
           ...reserva,
@@ -39,13 +40,14 @@ const Pagos = () => {
           seña: parseFloat(seña.toFixed(2)),
           saldo_pagado: parseFloat(saldoPagado.toFixed(2)),
           pendiente: parseFloat(pendiente.toFixed(2)),
-          estado_pago: pendiente <= 0 ? 'pagado' : seña > 0 ? 'parcial' : 'sin_pagar'
+          estado_pago: pendiente <= 0 ? 'pagado' : (seña > 0 || saldoPagado > 0) ? 'parcial' : 'sin_pagar'
         };
       });
 
+      console.log("✅ Reservas procesadas:", reservasConPagos[0]); // Debug
       setReservas(reservasConPagos);
     } catch (err) {
-      console.error("Error cargando reservas:", err);
+      console.error("❌ Error cargando reservas:", err);
     } finally {
       setLoading(false);
     }
@@ -55,13 +57,11 @@ const Pagos = () => {
     setReservaSeleccionada(reserva);
     setTipoPago(tipo);
     
-    // Sugerir monto según el tipo de pago
     if (tipo === "seña") {
-      // Sugerir 30% del total como seña
-      setMontoPago(Math.round(reserva.total * 0.3).toString());
+      const sugerencia = Math.max(0, reserva.total * 0.3 - reserva.seña);
+      setMontoPago(sugerencia > 0 ? sugerencia.toFixed(2) : "");
     } else {
-      // Sugerir el saldo pendiente
-      setMontoPago(reserva.pendiente.toString());
+      setMontoPago(reserva.pendiente.toFixed(2));
     }
     
     setModalAbierto(true);
@@ -86,22 +86,23 @@ const Pagos = () => {
       : reservaSeleccionada.pendiente;
 
     if (monto > maxPermitido) {
-      alert(`El monto no puede superar $${maxPermitido}`);
+      alert(`El monto no puede superar $${maxPermitido.toFixed(2)}`);
       return;
     }
 
     setGuardando(true);
     try {
-      const campo = tipoPago === "seña" ? "seña" : "saldo_pagado";
       const nuevoValor = tipoPago === "seña" 
-        ? reservaSeleccionada.seña + monto
-        : reservaSeleccionada.saldo_pagado + monto;
+        ? parseFloat((reservaSeleccionada.seña + monto).toFixed(2))
+        : parseFloat((reservaSeleccionada.saldo_pagado + monto).toFixed(2));
 
       const body = {
-        [campo]: nuevoValor,
+        [tipoPago === "seña" ? "seña" : "saldo_pagado"]: nuevoValor,
         metodo_pago: metodoPago,
         fecha_pago: new Date().toISOString()
       };
+
+      console.log("📤 Enviando al backend:", body); // Debug
 
       const res = await fetch(`${API_URL}/reservas/${reservaSeleccionada.id}/`, {
         method: "PATCH",
@@ -109,14 +110,21 @@ const Pagos = () => {
         body: JSON.stringify(body)
       });
 
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const errorText = await res.text();
+        console.error("❌ Error del servidor:", errorText);
+        throw new Error(`HTTP ${res.status}: ${errorText}`);
+      }
+
+      const resultado = await res.json();
+      console.log("✅ Respuesta del backend:", resultado); // Debug
 
       alert(`${tipoPago === "seña" ? "Seña" : "Saldo"} registrado exitosamente`);
       cerrarModal();
-      cargarReservas();
+      await cargarReservas(); // Recargar datos
     } catch (err) {
-      console.error("Error registrando pago:", err);
-      alert("Error al registrar el pago. Intenta nuevamente.");
+      console.error("❌ Error registrando pago:", err);
+      alert(`Error al registrar el pago: ${err.message}`);
     } finally {
       setGuardando(false);
     }
@@ -167,16 +175,18 @@ const Pagos = () => {
     }
   };
 
-  // Estadísticas
-  const totalRecaudado = parseFloat(reservas.reduce((sum, r) => {
-    return sum + parseFloat(r.seña || 0) + parseFloat(r.saldo_pagado || 0);
-  }, 0).toFixed(2));
+  // 📊 ESTADÍSTICAS CORREGIDAS
+  const totalRecaudado = reservas.reduce((sum, r) => {
+    return sum + r.seña + r.saldo_pagado;
+  }, 0);
   
-  const totalPendiente = parseFloat(reservas.reduce((sum, r) => {
-    return sum + parseFloat(r.pendiente || 0);
-  }, 0).toFixed(2));
+  const totalPendiente = reservas.reduce((sum, r) => {
+    return sum + r.pendiente;
+  }, 0);
   
-  const reservasConSeña = reservas.filter(r => parseFloat(r.seña || 0) > 0).length;
+  const reservasConSeña = reservas.filter(r => r.seña > 0).length;
+
+  console.log("💰 Stats:", { totalRecaudado, totalPendiente, reservasConSeña }); // Debug
 
   return (
     <div style={{ padding: '20px' }}>
@@ -341,6 +351,13 @@ const Pagos = () => {
           border: 1px solid #f44336;
           font-weight: 700;
           color: #f44336;
+        }
+
+        .linea-pago.pagado-completo {
+          background: rgba(76, 175, 80, 0.1);
+          border: 1px solid #4caf50;
+          font-weight: 700;
+          color: #4caf50;
         }
 
         .label-pago {
@@ -602,11 +619,11 @@ const Pagos = () => {
       <div className="stats-row">
         <div className="stat-card-pago">
           <div className="stat-label">Total Recaudado</div>
-          <div className="stat-value">${totalRecaudado.toLocaleString()}</div>
+          <div className="stat-value">${totalRecaudado.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
         </div>
         <div className="stat-card-pago">
           <div className="stat-label">Pendiente de Cobro</div>
-          <div className="stat-value" style={{ color: '#f44336' }}>${totalPendiente.toLocaleString()}</div>
+          <div className="stat-value" style={{ color: '#f44336' }}>${totalPendiente.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
         </div>
         <div className="stat-card-pago">
           <div className="stat-label">Reservas con Seña</div>
@@ -661,41 +678,46 @@ const Pagos = () => {
                 <div className="desglose-pago">
                   <div className="linea-pago total">
                     <span className="label-pago">💵 Total del Servicio</span>
-                    <span className="monto-pago">${parseFloat(reserva.total || 0).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                    <span className="monto-pago">${reserva.total.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
                   </div>
 
-                  {parseFloat(reserva.seña || 0) > 0 && (
+                  {reserva.seña > 0 && (
                     <div className="linea-pago">
                       <span className="label-pago">✅ Seña Pagada</span>
                       <span className="monto-pago" style={{ color: '#4caf50' }}>
-                        ${parseFloat(reserva.seña).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                        ${reserva.seña.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}
                       </span>
                     </div>
                   )}
 
-                  {parseFloat(reserva.saldo_pagado || 0) > 0 && (
+                  {reserva.saldo_pagado > 0 && (
                     <div className="linea-pago">
                       <span className="label-pago">✅ Saldo Pagado</span>
                       <span className="monto-pago" style={{ color: '#4caf50' }}>
-                        ${parseFloat(reserva.saldo_pagado).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                        ${reserva.saldo_pagado.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}
                       </span>
                     </div>
                   )}
 
-                  {parseFloat(reserva.pendiente || 0) > 0 && (
+                  {reserva.pendiente > 0 ? (
                     <div className="linea-pago pendiente">
                       <span className="label-pago">⚠️ Pendiente</span>
-                      <span className="monto-pago">${parseFloat(reserva.pendiente).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                      <span className="monto-pago">${reserva.pendiente.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                    </div>
+                  ) : (
+                    <div className="linea-pago pagado-completo">
+                      <span className="label-pago">🎉 Pago completo</span>
+                      <span className="monto-pago">✓ Pagado</span>
                     </div>
                   )}
                 </div>
 
-                {parseFloat(reserva.pendiente || 0) > 0 && (
+                {reserva.pendiente > 0 && (
                   <div className="acciones-pago">
                     <button 
                       className="btn-pago btn-seña"
                       onClick={() => abrirModalPago(reserva, "seña")}
-                      disabled={parseFloat(reserva.seña || 0) >= parseFloat(reserva.total || 0)}
+                      disabled={reserva.seña >= reserva.total}
                     >
                       💳 Registrar Seña
                     </button>
@@ -731,23 +753,23 @@ const Pagos = () => {
                 </div>
                 <div className="info-item">
                   <span>Total del servicio:</span>
-                  <strong>${parseFloat(reservaSeleccionada.total || 0).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong>
+                  <strong>${reservaSeleccionada.total.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong>
                 </div>
-                {parseFloat(reservaSeleccionada.seña || 0) > 0 && (
+                {reservaSeleccionada.seña > 0 && (
                   <div className="info-item">
                     <span>Seña ya pagada:</span>
-                    <strong style={{ color: '#4caf50' }}>${parseFloat(reservaSeleccionada.seña).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong>
+                    <strong style={{ color: '#4caf50' }}>${reservaSeleccionada.seña.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong>
                   </div>
                 )}
-                {parseFloat(reservaSeleccionada.saldo_pagado || 0) > 0 && (
+                {reservaSeleccionada.saldo_pagado > 0 && (
                   <div className="info-item">
                     <span>Saldo ya pagado:</span>
-                    <strong style={{ color: '#4caf50' }}>${parseFloat(reservaSeleccionada.saldo_pagado).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong>
+                    <strong style={{ color: '#4caf50' }}>${reservaSeleccionada.saldo_pagado.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong>
                   </div>
                 )}
                 <div className="info-item">
                   <span>Pendiente:</span>
-                  <strong style={{ color: '#f44336' }}>${parseFloat(reservaSeleccionada.pendiente || 0).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong>
+                  <strong style={{ color: '#f44336' }}>${reservaSeleccionada.pendiente.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong>
                 </div>
               </div>
 

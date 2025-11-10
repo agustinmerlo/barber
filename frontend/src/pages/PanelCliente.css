@@ -705,4 +705,57 @@
   .perfil-acciones {
     flex-direction: column;
   }
+
+  /* Estilos para el desglose de pagos mejorado */
+.total-row.saldo-pagado {
+  background: rgba(76, 175, 80, 0.1);
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin: 4px 0;
+}
+
+.total-row.pagado-completo {
+  background: linear-gradient(135deg, rgba(76, 175, 80, 0.15), rgba(76, 175, 80, 0.05));
+  padding: 12px;
+  border-radius: 8px;
+  border: 2px solid #4caf50;
+  margin: 8px 0;
+  font-size: 16px;
+}
+
+.total-row.restante {
+  background: rgba(255, 152, 0, 0.1);
+  padding: 10px 12px;
+  border-radius: 6px;
+  border-left: 3px solid #ff9800;
+  margin: 8px 0;
+}
+
+.info-metodo-pago {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px;
+  background: rgba(255, 193, 7, 0.05);
+  border-radius: 6px;
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.info-metodo-pago .label-pago {
+  color: #aaa;
+  font-weight: 500;
+}
+
+.info-metodo-pago .valor-pago {
+  color: #ffc107;
+  font-weight: 600;
+}
+
+.ayuda-texto {
+  font-size: 13px;
+  color: #999;
+  font-style: italic;
+}
+
 }
